@@ -97,7 +97,7 @@ input:focus{border-color:var(--pri);background:var(--solid)}
  </div>
 </div>
 
-<script>
+<script type="module">
 const KEY='monbudget_dash_v1';
 const DEF=()=>({open:{f:1,l:1,d:1,s:1},couple:true,kids:1,
  adults:[{n:'Conjoint 1',inc:2800},{n:'Conjoint 2',inc:2200}],
@@ -113,18 +113,18 @@ const num=v=>parseFloat(v)||0;
 const homeTot=h=>num(h.main)+num(h.condo)+num(h.energy)+num(h.net)+num(h.ins)+(h.own?num(h.tax):0);
 const sumL=l=>l.reduce((s,x)=>s+((x.k&&S.kids<1)?0:num(x.a)),0);
 
-function n(a,i,k,v){S[a][i][k]=num(v);upd()}
-function t(a,i,k,v){S[a][i][k]=v;upd()}
-function set(k,v){S[k]=v;form();upd()}
-function kids(d){S.kids=Math.max(0,Math.min(10,S.kids+d));form();upd()}
-function own(i,v){S.homes[i].own=v;form();upd()}
-function addHome(){S.homes.push({name:'Autre logement',own:false,main:0,tax:0,condo:0,energy:0,net:0,ins:0});form();upd()}
-function delHome(i){S.homes.splice(i,1);form();upd()}
-function addLine(a){S[a].push({l:'Nouvelle ligne',a:0,k:0});form();upd()}
-function delLine(a,i){S[a].splice(i,1);form();upd()}
-function tog(k){const d=dirty;S.open[k]=S.open[k]?0:1;form();upd();mark(d)}
+function n(a,i,k,v){S[a][i][k]=num(v);upd();scheduleCloudSave()}
+function t(a,i,k,v){S[a][i][k]=v;upd();scheduleCloudSave()}
+function set(k,v){S[k]=v;form();upd();scheduleCloudSave()}
+function kids(d){S.kids=Math.max(0,Math.min(10,S.kids+d));form();upd();scheduleCloudSave()}
+function own(i,v){S.homes[i].own=v;form();upd();scheduleCloudSave()}
+function addHome(){S.homes.push({name:'Autre logement',own:false,main:0,tax:0,condo:0,energy:0,net:0,ins:0});form();upd();scheduleCloudSave()}
+function delHome(i){S.homes.splice(i,1);form();upd();scheduleCloudSave()}
+function addLine(a){S[a].push({l:'Nouvelle ligne',a:0,k:0});form();upd();scheduleCloudSave()}
+function delLine(a,i){S[a].splice(i,1);form();upd();scheduleCloudSave()}
+function tog(k){const d=dirty;S.open[k]=S.open[k]?0:1;form();upd();mark(d);scheduleCloudSave()}
 const ZERO=()=>{const d=DEF();d.adults.forEach(x=>x.inc=0);d.homes.forEach(h=>{h.main=h.tax=h.condo=h.energy=h.net=h.ins=0});d.daily.forEach(x=>x.a=0);d.sav.forEach(x=>x.a=0);return d};
-function reset(){S=ZERO();form();upd()}
+function reset(){S=ZERO();form();upd();scheduleCloudSave();note('Réinitialisation en cours de synchronisation')}
 function note(t){let e=$('nt');if(!e){e=document.createElement('div');e.id='nt';e.style.cssText='position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--solid);color:var(--tx);border:1px solid var(--bd);box-shadow:var(--sh);padding:10px 16px;border-radius:12px;font-size:13px;z-index:20';document.body.appendChild(e)}e.textContent=t;e.style.display='block';clearTimeout(e._t);e._t=setTimeout(()=>e.style.display='none',3200)}
 const money=(a,i,k,v,step)=>`<span class="amt"><input type="number" inputmode="decimal" min="0" step="${step||10}" value="${v}" oninput="n('${a}',${i},'${k}',this.value)">€</span>`;
 const row=(l,a,i,k,v,step)=>`<label class="row"><span>${l}</span>${money(a,i,k,v,step)}</label>`;
@@ -155,6 +155,7 @@ function calc(){
 function upd(){
  const m=calc();
  mark(1);
+ if(cloudReady && !applyingRemote) scheduleCloudSave();
  const T=(id,v)=>{const e=$(id);if(e)e.textContent=v};
  T('t-f',fmt(m.inc));T('t-l',fmt(m.housing));T('t-d',fmt(m.daily));T('t-s',fmt(m.sav));
  document.querySelectorAll('[data-hs]').forEach(e=>e.textContent='Sous-total : '+fmt(homeTot(S.homes[e.dataset.hs])));
@@ -174,9 +175,69 @@ function upd(){
   <div class="prog"><div style="width:${Math.min(100,Math.max(0,p.inc>0?p.part/p.inc*100:0))}%"></div></div></div>`).join('')}</div>`;
 }
 let dirty=0,saved=null;
-function mark(d){dirty=d?1:0;$('sv').classList.toggle('dirty',!!dirty);$('sv').textContent=dirty?'Enregistrer':'Enregistré ✓';$('st').textContent=dirty?'Modifications non enregistrées':(saved?'Enregistré à '+saved:'')}
-function save(){try{localStorage.setItem(KEY,JSON.stringify(S));saved=new Date().toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});mark(0);note('Informations enregistrées')}catch(e){note('Enregistrement impossible dans ce navigateur')}}
+let cloudReady=false, applyingRemote=false, saveTimer=null, firstSnapshot=true;
+const CLOUD_DOC_ID='sharedBudget';
+function mark(d){dirty=d?1:0;$('sv').classList.toggle('dirty',!!dirty);$('sv').textContent=dirty?'Enregistrer':'Enregistré ✓';$('st').textContent=dirty?'Modifications non enregistrées':(saved?'Synchronisé à '+saved:'')}
+function localSave(){try{localStorage.setItem(KEY,JSON.stringify(S));return true}catch(e){return false}}
+async function writeCloud(){
+ if(!cloudReady || applyingRemote) return;
+ try {
+  await setDoc(budgetRef,{state:S,updatedAt:serverTimestamp()});
+  localSave(); saved=new Date().toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}); mark(0);
+  note('Budget synchronisé sur vos appareils');
+ } catch(e) { console.error('Firestore write error:',e); note('Synchronisation impossible : vérifiez les règles Firestore et Internet'); }
+}
+function scheduleCloudSave(){clearTimeout(saveTimer);saveTimer=setTimeout(()=>writeCloud(),650)}
+async function save(){
+ localSave();
+ if(!cloudReady){note('Connexion à Firestore en cours. Réessayez dans quelques instants.');return;}
+ clearTimeout(saveTimer); await writeCloud();
+}
 form();upd();mark(0);
+
+// Firebase / Firestore : un document partagé entre les appareils du foyer.
+const firebaseConfig = {
+ apiKey: 'AIzaSyDtVwk3TPrWzEWoSWCkQ2IxY0gSQ73pWAM',
+ authDomain: 'budjetfoyer.firebaseapp.com',
+ projectId: 'budjetfoyer',
+ storageBucket: 'budjetfoyer.firebasestorage.app',
+ messagingSenderId: '133912098629',
+ appId: '1:133912098629:web:8ff4adadd5178570e1f02c',
+ measurementId: 'G-P9WTTPRJED'
+};
+
+const { initializeApp } = await import('https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js');
+const { getFirestore, doc, onSnapshot, setDoc, serverTimestamp } = await import('https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js');
+const firebaseApp = initializeApp(firebaseConfig);
+const db = getFirestore(firebaseApp);
+const budgetRef = doc(db,'appData',CLOUD_DOC_ID);
+
+onSnapshot(budgetRef, async (snap)=>{
+ if(!snap.exists()) {
+  // Premier appareil : initialiser le document avec les données locales déjà présentes.
+  if(firstSnapshot) {
+   firstSnapshot=false; cloudReady=true;
+   await writeCloud();
+  }
+  return;
+ }
+ firstSnapshot=false; cloudReady=true;
+ const remoteState=snap.data()?.state;
+ if(remoteState && typeof remoteState==='object') {
+  applyingRemote=true;
+  clearTimeout(saveTimer);
+  S=Object.assign(DEF(),remoteState);
+  localSave(); form(); upd();
+  applyingRemote=false;
+  saved=new Date().toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}); mark(0);
+ }
+},(error)=>{
+ console.error('Firestore listener error:',error);
+ note('Firestore inaccessible : vérifiez les règles de sécurité');
+});
+
+// Expose les fonctions utilisées par les attributs onclick du HTML.
+Object.assign(window,{reset,save,n,t,set,kids,own,addHome,delHome,addLine,delLine,tog});
 </script>
 </body>
 </html>
