@@ -79,17 +79,17 @@ input:focus{border-color:var(--pri);background:var(--solid)}
 .x:hover{color:var(--ko)}
 .add{font:inherit;font-size:13px;font-weight:600;color:var(--pri);background:none;border:1.5px dashed var(--bd);border-radius:12px;padding:9px;width:100%;cursor:pointer;margin-top:4px}
 .hs{text-align:right;color:var(--mut);font-size:12.5px}
-#st{align-self:center;font-size:12.5px;color:var(--mut)}
-.btn.save{color:#fff;background:linear-gradient(135deg,#6366f1,#ec4899);border:0;box-shadow:0 6px 16px rgba(99,102,241,.35)}
-.btn.save:hover{color:#fff}
-.btn.save.dirty{animation:pu 1.6s infinite}
-@keyframes pu{50%{box-shadow:0 0 0 6px rgba(99,102,241,.22)}}
-@media(max-width:640px){#st{display:none}}
+#st{align-self:center;font-size:12px;font-weight:600;color:var(--mut);padding:7px 11px;border-radius:999px;background:var(--in);white-space:nowrap}
+#st.synced{color:var(--ok)}
+#st.pending{color:#b7791f}
+#st.syncing{color:var(--pri)}
+#st.error,#st.offline{color:var(--ko)}
+@media(max-width:640px){#st{display:inline-flex;font-size:11px;padding:6px 9px}}
 </style>
 </head>
 <body>
 <div class="wrap">
- <div class="hd" style="flex-wrap:wrap;gap:12px"><div class="logo"><i>💶</i><div><b>BudgetFoyer</b><small>Tout votre budget sur une seule page</small></div></div><div style="display:flex;gap:8px;flex-wrap:wrap"><span id="st"></span><button class="btn" onclick="reset()">Réinitialiser</button><button class="btn save" id="sv" onclick="save()">Enregistrer</button></div></div>
+ <div class="hd" style="flex-wrap:wrap;gap:12px"><div class="logo"><i>💶</i><div><b>BudgetFoyer</b><small>Tout votre budget sur une seule page</small></div></div><div style="display:flex;gap:8px;flex-wrap:wrap"><span id="st" class="sync syncing">Connexion à Firestore…</span><button class="btn" onclick="reset()">Réinitialiser</button></div></div>
  <div class="layout">
   <section class="win ov" id="ov"></section>
   <div class="col" id="c1"></div>
@@ -177,22 +177,22 @@ function upd(){
 let dirty=0,saved=null;
 let cloudReady=false, applyingRemote=false, saveTimer=null, firstSnapshot=true;
 const CLOUD_DOC_ID='sharedBudget';
-function mark(d){dirty=d?1:0;$('sv').classList.toggle('dirty',!!dirty);$('sv').textContent=dirty?'Enregistrer':'Enregistré ✓';$('st').textContent=dirty?'Modifications non enregistrées':(saved?'Synchronisé à '+saved:'')}
+function status(kind,text){const e=$('st');if(!e)return;e.className='sync '+kind;e.textContent=text}
+function mark(d){dirty=d?1:0;if(dirty)status('pending','Modifications en attente');else status('synced',saved?'Synchronisé à '+saved:'Connecté')}
 function localSave(){try{localStorage.setItem(KEY,JSON.stringify(S));return true}catch(e){return false}}
 async function writeCloud(){
  if(!cloudReady || applyingRemote) return;
+ status('syncing','Synchronisation…');
  try {
   await setDoc(budgetRef,{state:S,updatedAt:serverTimestamp()});
   localSave(); saved=new Date().toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}); mark(0);
-  note('Budget synchronisé sur vos appareils');
- } catch(e) { console.error('Firestore write error:',e); note('Synchronisation impossible : vérifiez les règles Firestore et Internet'); }
+ } catch(e) {
+  console.error('Firestore write error:',e);
+  status('error','Erreur de synchronisation');
+  note('Synchronisation impossible : vérifiez Internet et les règles Firestore');
+ }
 }
 function scheduleCloudSave(){clearTimeout(saveTimer);saveTimer=setTimeout(()=>writeCloud(),650)}
-async function save(){
- localSave();
- if(!cloudReady){note('Connexion à Firestore en cours. Réessayez dans quelques instants.');return;}
- clearTimeout(saveTimer); await writeCloud();
-}
 form();upd();mark(0);
 
 // Firebase / Firestore : un document partagé entre les appareils du foyer.
@@ -212,7 +212,7 @@ const firebaseApp = initializeApp(firebaseConfig);
 const db = getFirestore(firebaseApp);
 const budgetRef = doc(db,'appData',CLOUD_DOC_ID);
 
-onSnapshot(budgetRef, async (snap)=>{
+onSnapshot(budgetRef, {includeMetadataChanges:true}, async (snap)=>{
  if(!snap.exists()) {
   // Premier appareil : initialiser le document avec les données locales déjà présentes.
   if(firstSnapshot) {
@@ -237,7 +237,7 @@ onSnapshot(budgetRef, async (snap)=>{
 });
 
 // Expose les fonctions utilisées par les attributs onclick du HTML.
-Object.assign(window,{reset,save,n,t,set,kids,own,addHome,delHome,addLine,delLine,tog});
+Object.assign(window,{reset,n,t,set,kids,own,addHome,delHome,addLine,delLine,tog});
 </script>
 </body>
 </html>
