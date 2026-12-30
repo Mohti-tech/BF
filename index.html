@@ -21,6 +21,10 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .logo small{color:var(--mut);font-size:12.5px}
 .btn{font:inherit;font-size:13px;font-weight:600;color:var(--mut);background:var(--card);border:1px solid var(--bd);border-radius:11px;padding:8px 13px;cursor:pointer;backdrop-filter:blur(12px)}
 .btn:hover{color:var(--tx)}
+.toolbar{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.tool-select{font:inherit;font-size:13px;font-weight:600;color:var(--tx);background:var(--card);border:1px solid var(--bd);border-radius:11px;padding:8px 10px;cursor:pointer;max-width:100%;backdrop-filter:blur(12px)}
+.tool-select:focus{outline:2px solid var(--pri);outline-offset:2px}
+@media(max-width:640px){.toolbar{gap:6px}.tool-select{font-size:12px;padding:8px 7px}.hd{align-items:flex-start}.logo{flex:1 1 100%}.toolbar{width:100%}#st{order:4}}
 .win{background:var(--card);border:1px solid var(--bd);border-radius:22px;box-shadow:var(--sh);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);overflow:hidden}
 .wh{display:flex;align-items:center;gap:12px;padding:16px 20px;width:100%;border:0;background:none;color:inherit;font:inherit;cursor:pointer;text-align:left}
 .wh .ic{width:34px;height:34px;border-radius:11px;background:var(--in);display:grid;place-items:center;font-size:17px}
@@ -85,11 +89,11 @@ input:focus{border-color:var(--pri);background:var(--solid)}
 #st.syncing{color:var(--pri)}
 #st.error,#st.offline{color:var(--ko)}
 @media(max-width:640px){#st{display:inline-flex;font-size:11px;padding:6px 9px}}
-</style>
+@media print{body{background:white!important;color:#111!important}.hd button,#st{display:none!important}.win{box-shadow:none;background:white;border:1px solid #ddd;break-inside:avoid}.wrap{max-width:none;padding:0}.layout{display:block}.col{margin-top:12px}.wb{display:block!important}}\n</style>
 </head>
 <body>
 <div class="wrap">
- <div class="hd" style="flex-wrap:wrap;gap:12px"><div class="logo"><i>💶</i><div><b>BudgetFoyer</b><small>Tout votre budget sur une seule page</small></div></div><div style="display:flex;gap:8px;flex-wrap:wrap"><span id="st" class="sync syncing">Connexion à Firestore…</span><button class="btn" onclick="reset()">Réinitialiser</button></div></div>
+ <div class="hd" style="flex-wrap:wrap;gap:12px"><div class="logo"><i>💶</i><div><b>BudgetFoyer</b><small>Tout votre budget sur une seule page</small></div></div><div class="toolbar"><select class="tool-select" id="periodChoice" aria-label="Période d’affichage" title="Période d’affichage" onchange="setPeriod(this.value)"><option value="monthly">🗓️ Mensuel</option><option value="annual">🗓️ Annuel</option></select><select class="tool-select" id="splitChoice" aria-label="Mode de répartition" title="Mode de répartition" onchange="setSplit(this.value)"><option value="50/50">⚖️ Répartition 50/50</option><option value="prorata">⚖️ Répartition au prorata</option></select><select class="tool-select" aria-label="Télécharger le budget" title="Télécharger le budget" onchange="exportChoice(this.value);this.selectedIndex=0"><option value="" selected disabled hidden>⬇️ Télécharger</option><option value="pdf">PDF</option><option value="excel">Excel</option></select><button class="btn" onclick="reset()">Réinitialiser</button><span id="st" class="sync syncing">Connexion à Firestore…</span></div></div>
  <div class="layout">
   <section class="win ov" id="ov"></section>
   <div class="col" id="c1"></div>
@@ -99,12 +103,14 @@ input:focus{border-color:var(--pri);background:var(--solid)}
 
 <script type="module">
 const KEY='monbudget_dash_v1';
-const DEF=()=>({open:{f:1,l:1,d:1,s:1},couple:true,kids:1,
+const DEF=()=>({period:'monthly',split:'prorata',open:{f:1,l:1,d:1,s:1},couple:true,kids:1,
  adults:[{n:'Conjoint 1',inc:2800},{n:'Conjoint 2',inc:2200}],
  homes:[{name:'Domicile principal',own:true,main:1100,tax:95,condo:120,energy:140,net:35,ins:40}],
  daily:[{l:'Courses',a:550,k:0},{l:'Transports / essence',a:160,k:0},{l:'Loisirs & sorties',a:150,k:0},{l:'École, cantine, garde',a:180,k:1},{l:'Courses enfants',a:120,k:1}],
  sav:[{l:'Épargne foyer',a:300,k:0},{l:'Épargne vacances',a:120,k:0},{l:'Épargne enfants',a:100,k:1}]});
 let S;try{S=Object.assign(DEF(),JSON.parse(localStorage.getItem(KEY)))}catch(e){S=DEF()}
+if(!['monthly','annual'].includes(S.period)) S.period='monthly';
+if(!['50/50','prorata'].includes(S.split)) S.split='prorata';
 const $=id=>document.getElementById(id);
 const fmt=n=>new Intl.NumberFormat('fr-FR',{style:'currency',currency:'EUR',maximumFractionDigits:0}).format(n||0);
 const pct=n=>Math.round(n||0)+' %';
@@ -116,6 +122,49 @@ const sumL=l=>l.reduce((s,x)=>s+((x.k&&S.kids<1)?0:num(x.a)),0);
 function n(a,i,k,v){S[a][i][k]=num(v);upd();scheduleCloudSave()}
 function t(a,i,k,v){S[a][i][k]=v;upd();scheduleCloudSave()}
 function set(k,v){S[k]=v;form();upd();scheduleCloudSave()}
+function setPeriod(v){if(v!=='monthly'&&v!=='annual')return;S.period=v;const e=$('periodChoice');if(e)e.value=v;upd();scheduleCloudSave();note(v==='annual'?'Vue annuelle affichée':'Vue mensuelle affichée')}
+function setSplit(v){if(v!=='50/50'&&v!=='prorata')return;S.split=v;const e=$('splitChoice');if(e)e.value=v;upd();scheduleCloudSave();note(v==='50/50'?'Répartition des charges à parts égales':'Répartition des charges au prorata des revenus')}
+async function exportChoice(v){
+ if(v==='pdf') await exportPDF();
+ else if(v==='excel') await exportExcel();
+}
+function exportRows(){
+ const m=calc();
+ return [
+  ['BudgetFoyer',S.period==='annual'?'Vue annuelle (12 mois)':'Vue mensuelle'],
+  ['Mode de répartition',S.split==='50/50'?'50/50':'Au prorata des revenus'],
+  ['Poste','Montant'],
+  ['Revenus du foyer',m.inc],['Logement',m.housing],['Dépenses du quotidien',m.daily],
+  ['Charges totales du foyer',m.charges],['Épargne',m.sav],['Budget total (charges + épargne)',m.exp],['Reste à vivre',m.rest],
+  ...m.people.flatMap(p=>[[p.name+' - revenu',p.inc],[p.name+' - part du budget',p.part],[p.name+' - reste à vivre',p.r]])
+ ];
+}
+async function exportExcel(){
+ try {
+  const XLSX=await import('https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs');
+  const ws=XLSX.utils.aoa_to_sheet(exportRows());
+  ws['!cols']=[{wch:42},{wch:20}];
+  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'BudgetFoyer');
+  XLSX.writeFile(wb,'BudgetFoyer-'+S.period+'.xlsx');
+ } catch(e) { console.error('Excel export error',e); note('Téléchargement Excel impossible : vérifiez votre connexion puis réessayez.'); }
+}
+async function exportPDF(){
+ try {
+  const {jsPDF}=await import('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.2/jspdf.es.min.js');
+  const doc=new jsPDF({unit:'mm',format:'a4'});
+  const rows=exportRows();let y=18;
+  doc.setFont('helvetica','bold');doc.setFontSize(18);doc.text('BudgetFoyer',15,y);y+=9;
+  doc.setFont('helvetica','normal');doc.setFontSize(10);
+  doc.text('Vue '+(S.period==='annual'?'annuelle (12 mois)':'mensuelle')+' - Répartition : '+(S.split==='50/50'?'50/50':'au prorata'),15,y);y+=10;
+  rows.slice(2).forEach((r)=>{
+   if(y>280){doc.addPage();y=18;}
+   doc.setFont('helvetica',r[1]===undefined?'bold':'normal');
+   const label=String(r[0]);const value=typeof r[1]==='number'?new Intl.NumberFormat('fr-FR',{style:'currency',currency:'EUR'}).format(r[1]):(r[1]??'');
+   doc.text(label,15,y);if(value)doc.text(value,195,y,{align:'right'});y+=7;
+  });
+  doc.save('BudgetFoyer-'+S.period+'.pdf');
+ } catch(e) { console.error('PDF export error',e); note('Téléchargement PDF impossible : vérifiez votre connexion puis réessayez.'); }
+}
 function kids(d){S.kids=Math.max(0,Math.min(10,S.kids+d));form();upd();scheduleCloudSave()}
 function own(i,v){S.homes[i].own=v;form();upd();scheduleCloudSave()}
 function addHome(){S.homes.push({name:'Autre logement',own:false,main:0,tax:0,condo:0,energy:0,net:0,ins:0});form();upd();scheduleCloudSave()}
@@ -145,13 +194,23 @@ function form(){
 }
 
 function calc(){
+ // Les montants saisis dans le formulaire sont des montants mensuels.
+ // La vue annuelle affiche exactement 12 mois de budget récurrent.
  const a0=num(S.adults[0].inc),a1=S.couple?num(S.adults[1].inc):0,inc=a0+a1;
- const housing=S.homes.reduce((s,x)=>s+homeTot(x),0),daily=sumL(S.daily),sav=sumL(S.sav),exp=housing+daily+sav;
- const w0=S.couple?(inc>0?a0/inc:.5):1,w=[w0,1-w0],incs=[a0,a1];
- const people=(S.couple?[0,1]:[0]).map(i=>{const part=exp*w[i];return{name:S.adults[i].n||'Personne '+(i+1),w:w[i]*100,inc:incs[i],part,r:incs[i]-part}});
- return{inc,housing,daily,sav,exp,rest:inc-exp,people};
+ const housing=S.homes.reduce((s,x)=>s+homeTot(x),0),daily=sumL(S.daily),sav=sumL(S.sav);
+ const charges=housing+daily, total=charges+sav;
+ let w0;
+ if(!S.couple) w0=1;
+ else if(S.split==='50/50') w0=.5;
+ else w0=inc>0?a0/inc:.5;
+ const weights=[w0,S.couple?1-w0:0], incomes=[a0,a1];
+ const factor=S.period==='annual'?12:1;
+ const people=(S.couple?[0,1]:[0]).map(i=>{
+  const part=total*weights[i];
+  return {name:S.adults[i].n||'Personne '+(i+1),w:weights[i]*100,inc:incomes[i]*factor,part:part*factor,r:(incomes[i]-part)*factor};
+ });
+ return {factor,inc:inc*factor,housing:housing*factor,daily:daily*factor,sav:sav*factor,charges:charges*factor,exp:total*factor,rest:(inc-total)*factor,people};
 }
-
 function upd(){
  const m=calc();
  mark(1);
@@ -165,12 +224,12 @@ function upd(){
  const eff=m.inc>0?m.exp/m.inc*100:0;
  $('ov').innerHTML=`<div class="ovtop">
   <div class="donut"><svg viewBox="0 0 150 150" width="170" height="170"><circle cx="75" cy="75" r="${R}" fill="none" stroke="var(--in)" stroke-width="16"/>${arcs}</svg><div><span><small>Taux de charges</small>${pct(eff)}</span></div></div>
-  <div><div class="lbl">Vue d’ensemble · Reste à vivre</div><div class="hero ${m.rest>=0?'ok':'ko'}">${fmt(m.rest)}</div><div class="mut" style="color:var(--mut);font-size:13px">${pct(m.inc>0?m.rest/m.inc*100:0)} des revenus du foyer, par mois</div>
+  <div><div class="lbl">Vue d’ensemble · ${S.period==='annual'?'Annuel':'Mensuel'} · Reste à vivre</div><div class="hero ${m.rest>=0?'ok':'ko'}">${fmt(m.rest)}</div><div class="mut" style="color:var(--mut);font-size:13px">${pct(m.inc>0?m.rest/m.inc*100:0)} des revenus du foyer, ${S.period==='annual'?'par an':'par mois'}</div>
   <div class="leg">${seg_.map(s=>`<span><i style="background:${s[2]}"></i>${s[0]}</span>`).join('')}</div></div>
-  <div class="kp"><div class="k"><span class="lbl">Revenus</span><b>${fmt(m.inc)}</b></div><div class="k"><span class="lbl">Logement</span><b>${fmt(m.housing)}</b></div><div class="k"><span class="lbl">Quotidien</span><b>${fmt(m.daily)}</b></div><div class="k"><span class="lbl">Épargne</span><b>${fmt(m.sav)}</b></div></div></div>
+  <div class="kp"><div class="k"><span class="lbl">Revenus</span><b>${fmt(m.inc)}</b></div><div class="k"><span class="lbl">Charges totales du foyer</span><b>${fmt(m.charges)}</b></div><div class="k"><span class="lbl">Logement</span><b>${fmt(m.housing)}</b></div><div class="k"><span class="lbl">Quotidien</span><b>${fmt(m.daily)}</b></div><div class="k"><span class="lbl">Épargne</span><b>${fmt(m.sav)}</b></div><div class="k"><span class="lbl">Budget total (charges + épargne)</span><b>${fmt(m.exp)}</b></div></div></div>
   ${m.rest<0?'<p class="ko" style="font-weight:600;margin:14px 0 0">Les charges dépassent les revenus : ajustez vos dépenses ou votre épargne.</p>':''}
-  <div class="pp ${S.couple?'two':''}">${m.people.map(p=>`<div class="per"><h3>${esc(p.name)}${S.couple?`<em>${pct(p.w)} des revenus du foyer</em>`:''}</h3>
-  <div class="kv"><span>Revenu net</span><b>${fmt(p.inc)}</b></div><div class="kv"><span>Part des charges</span><b>${fmt(p.part)}</b></div>
+  <div class="pp ${S.couple?'two':''}">${m.people.map(p=>`<div class="per"><h3>${esc(p.name)}${S.couple?`<em>${S.split==='50/50'?'50 % des charges':'Au prorata des revenus'}</em>`:''}</h3>
+  <div class="kv"><span>Revenu net</span><b>${fmt(p.inc)}</b></div><div class="kv"><span>Part des charges (${pct(S.couple?(S.split==='50/50'?50:p.w):100)})</span><b>${fmt(p.part)}</b></div>
   <div class="kv"><span>Reste à vivre</span><b class="${p.r>=0?'ok':'ko'}">${fmt(p.r)} · ${pct(p.inc>0?p.r/p.inc*100:0)}</b></div>
   <div class="prog"><div style="width:${Math.min(100,Math.max(0,p.inc>0?p.part/p.inc*100:0))}%"></div></div></div>`).join('')}</div>`;
 }
@@ -193,7 +252,7 @@ async function writeCloud(){
  }
 }
 function scheduleCloudSave(){clearTimeout(saveTimer);saveTimer=setTimeout(()=>writeCloud(),650)}
-form();upd();mark(0);
+form();upd();const pc=$('periodChoice');if(pc)pc.value=S.period;const sc=$('splitChoice');if(sc)sc.value=S.split;mark(0);
 
 // Firebase / Firestore : un document partagé entre les appareils du foyer.
 const firebaseConfig = {
@@ -227,7 +286,9 @@ onSnapshot(budgetRef, {includeMetadataChanges:true}, async (snap)=>{
   applyingRemote=true;
   clearTimeout(saveTimer);
   S=Object.assign(DEF(),remoteState);
-  localSave(); form(); upd();
+  if(!['monthly','annual'].includes(S.period)) S.period='monthly';
+  if(!['50/50','prorata'].includes(S.split)) S.split='prorata';
+  localSave(); form(); upd();const pc=$('periodChoice');if(pc)pc.value=S.period;const sc=$('splitChoice');if(sc)sc.value=S.split;
   applyingRemote=false;
   saved=new Date().toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}); mark(0);
  }
@@ -237,7 +298,7 @@ onSnapshot(budgetRef, {includeMetadataChanges:true}, async (snap)=>{
 });
 
 // Expose les fonctions utilisées par les attributs onclick du HTML.
-Object.assign(window,{reset,n,t,set,kids,own,addHome,delHome,addLine,delLine,tog});
+Object.assign(window,{reset,n,t,set,kids,own,addHome,delHome,addLine,delLine,tog,setPeriod,setSplit,exportChoice,exportExcel,exportPDF});
 </script>
 </body>
 </html>
