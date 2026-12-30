@@ -93,7 +93,7 @@ input:focus{border-color:var(--pri);background:var(--solid)}
 </head>
 <body>
 <div class="wrap">
- <div class="hd" style="flex-wrap:wrap;gap:12px"><div class="logo"><i>💶</i><div><b>BudgetFoyer</b><small>Tout votre budget sur une seule page</small></div></div><div class="toolbar"><select class="tool-select" id="periodChoice" aria-label="Période d’affichage" title="Période d’affichage" onchange="setPeriod(this.value)"><option value="monthly">🗓️ Mensuel</option><option value="annual">🗓️ Annuel</option></select><select class="tool-select" id="splitChoice" aria-label="Mode de répartition" title="Mode de répartition" onchange="setSplit(this.value)"><option value="50/50">⚖️ Répartition 50/50</option><option value="prorata">⚖️ Répartition au prorata</option></select><select class="tool-select" aria-label="Télécharger le budget" title="Télécharger le budget" onchange="exportChoice(this.value);this.selectedIndex=0"><option value="" selected disabled hidden>⬇️ Télécharger</option><option value="pdf">PDF</option><option value="excel">Excel</option></select><button class="btn" onclick="reset()">Réinitialiser</button><span id="st" class="sync syncing">Connexion à Firestore…</span></div></div>
+ <div class="hd" style="flex-wrap:wrap;gap:12px"><div class="logo"><i>💶</i><div><b>BudgetFoyer</b><small>Tout votre budget sur une seule page</small></div></div><div class="toolbar"><select class="tool-select" id="periodChoice" aria-label="Période d’affichage" title="Période d’affichage" onchange="setPeriod(this.value)"><option value="monthly">🗓️ Mensuel</option><option value="annual">🗓️ Annuel</option></select><select class="tool-select" id="splitChoice" aria-label="Mode de répartition" title="Mode de répartition" onchange="setSplit(this.value)"><option value="50/50">⚖️ Répartition 50/50</option><option value="prorata">⚖️ Répartition au prorata</option></select><button class="btn" onclick="reset()">Réinitialiser</button><span id="st" class="sync syncing">Connexion à Firestore…</span></div></div>
  <div class="layout">
   <section class="win ov" id="ov"></section>
   <div class="col" id="c1"></div>
@@ -149,21 +149,48 @@ async function exportExcel(){
  } catch(e) { console.error('Excel export error',e); note('Téléchargement Excel impossible : vérifiez votre connexion puis réessayez.'); }
 }
 async function exportPDF(){
+ // PDF autonome : aucune bibliothèque externe ni connexion CDN nécessaire.
  try {
-  const {jsPDF}=await import('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.2/jspdf.es.min.js');
-  const doc=new jsPDF({unit:'mm',format:'a4'});
-  const rows=exportRows();let y=18;
-  doc.setFont('helvetica','bold');doc.setFontSize(18);doc.text('BudgetFoyer',15,y);y+=9;
-  doc.setFont('helvetica','normal');doc.setFontSize(10);
-  doc.text('Vue '+(S.period==='annual'?'annuelle (12 mois)':'mensuelle')+' - Répartition : '+(S.split==='50/50'?'50/50':'au prorata'),15,y);y+=10;
+  const rows=exportRows();
+  const cp1252={ '€':0x80,'‚':0x82,'ƒ':0x83,'„':0x84,'…':0x85,'†':0x86,'‡':0x87,'ˆ':0x88,'‰':0x89,'Š':0x8a,'‹':0x8b,'Œ':0x8c,'Ž':0x8e,'‘':0x91,'’':0x92,'“':0x93,'”':0x94,'•':0x95,'–':0x96,'—':0x97,'˜':0x98,'™':0x99,'š':0x9a,'›':0x9b,'œ':0x9c,'ž':0x9e,'Ÿ':0x9f };
+  const hexText=value=>Array.from(String(value),ch=>{
+   const code=ch.codePointAt(0);
+   const b=cp1252[ch]??(code<=255?code:63);
+   return b.toString(16).padStart(2,'0');
+  }).join('').toUpperCase();
+  const pages=[];let commands=[],y=790;
+  const addText=(x,yy,size,value,bold=false)=>commands.push(`BT /${bold?'F2':'F1'} ${size} Tf 1 0 0 1 ${x} ${yy} Tm <${hexText(value)}> Tj ET`);
+  const newPage=()=>{commands=[];y=790;addText(50,y,20,'BudgetFoyer',true);y-=28;addText(50,y,10,'Vue '+(S.period==='annual'?'annuelle (12 mois)':'mensuelle')+' - Répartition : '+(S.split==='50/50'?'50/50':'au prorata'),false);y-=22;commands.push('0.75 w 50 '+y+' m 545 '+y+' l S');y-=24;addText(50,y,10,'Poste',true);addText(420,y,10,'Montant',true);y-=18;};
+  newPage();
   rows.slice(2).forEach((r)=>{
-   if(y>280){doc.addPage();y=18;}
-   doc.setFont('helvetica',r[1]===undefined?'bold':'normal');
-   const label=String(r[0]);const value=typeof r[1]==='number'?new Intl.NumberFormat('fr-FR',{style:'currency',currency:'EUR'}).format(r[1]):(r[1]??'');
-   doc.text(label,15,y);if(value)doc.text(value,195,y,{align:'right'});y+=7;
+   if(y<55){pages.push(commands.join('\n'));newPage();}
+   const label=String(r[0]);
+   const value=typeof r[1]==='number'?new Intl.NumberFormat('fr-FR',{style:'currency',currency:'EUR',maximumFractionDigits:2}).format(r[1]):(r[1]??'');
+   addText(50,y,10,label,false);
+   if(value!=='') addText(420,y,10,value,false);
+   y-=21;
   });
-  doc.save('BudgetFoyer-'+S.period+'.pdf');
- } catch(e) { console.error('PDF export error',e); note('Téléchargement PDF impossible : vérifiez votre connexion puis réessayez.'); }
+  pages.push(commands.join('\n'));
+  const objects=[];
+  objects[1]='<< /Type /Catalog /Pages 2 0 R >>';
+  objects[3]='<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>';
+  objects[4]='<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>';
+  const pageRefs=[];
+  pages.forEach((content,i)=>{
+   const pageId=5+i*2,contentId=pageId+1;pageRefs.push(`${pageId} 0 R`);
+   objects[pageId]=`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${contentId} 0 R >>`;
+   objects[contentId]=`<< /Length ${content.length} >>\nstream\n${content}\nendstream`;
+  });
+  objects[2]=`<< /Type /Pages /Kids [${pageRefs.join(' ')}] /Count ${pages.length} >>`;
+  let pdf='%PDF-1.4\n%BudgetFoyer\n';const offsets=[0];
+  for(let i=1;i<objects.length;i++){offsets[i]=pdf.length;pdf+=`${i} 0 obj\n${objects[i]}\nendobj\n`;}
+  const xref=pdf.length;pdf+=`xref\n0 ${objects.length}\n0000000000 65535 f \n`;
+  for(let i=1;i<objects.length;i++)pdf+=String(offsets[i]).padStart(10,'0')+' 00000 n \n';
+  pdf+=`trailer\n<< /Size ${objects.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+  const blob=new Blob([pdf],{type:'application/pdf'});
+  const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='BudgetFoyer-'+S.period+'.pdf';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
+  note('Votre PDF est prêt.');
+ } catch(e) { console.error('PDF export error',e); note('Impossible de créer le PDF. Réessayez.'); }
 }
 function kids(d){S.kids=Math.max(0,Math.min(10,S.kids+d));form();upd();scheduleCloudSave()}
 function own(i,v){S.homes[i].own=v;form();upd();scheduleCloudSave()}
